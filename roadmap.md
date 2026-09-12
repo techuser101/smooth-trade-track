@@ -1,0 +1,4 @@
+- [ ] Build customer marketplace MVP using direction three
+- [ ] Remove emoji icons and AI-looking decorative treatments
+- [ ] Add authentication, customer profile, address, catalog, cart, checkout, orders, tracking, receipt, reviews
+- [ ] Prepare Multicaixa Express integration boundary and cash-on-delivery flow
