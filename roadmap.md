@@ -1,4 +1,5 @@
-- [ ] Build customer marketplace MVP using direction three
+- [x] Build customer marketplace MVP using direction three
 - [x] Remove emoji icons and AI-looking decorative treatments
-- [ ] Add authentication, customer profile, address, catalog, cart, checkout, orders, tracking, receipt, reviews
-- [ ] Prepare Multicaixa Express integration boundary and cash-on-delivery flow
+- [x] Add authentication, catalog, cart, checkout, and basic order tracking views
+- [x] Create secure customer profile, address, order, receipt, and review data structures
+- [ ] Connect live Multicaixa Express payments — blocked until provider credentials and API documentation are supplied
