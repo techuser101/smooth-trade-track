@@ -369,7 +369,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      place_order: {
+        Args: {
+          _address_id: string
+          _customer_phone: string
+          _delivery_address: string
+          _items: Json
+          _merchant_id: string
+          _payment_method: string
+        }
+        Returns: string
+      }
     }
     Enums: {
       [_ in never]: never
