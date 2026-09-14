@@ -1,6 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
+function toArray<T>(value: T | T[] | null | undefined): T[] {
+  if (!value) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
 export type Profile = { fullName: string; phone: string };
 export type Address = {
   id: string;
@@ -213,7 +218,7 @@ export const listOrders = createServerFn({ method: "GET" })
       paymentStatus: order.payment_status,
       total: Number(order.total),
       createdAt: order.created_at,
-      hasReview: (order.reviews ?? []).length > 0,
+      hasReview: toArray(order.reviews).length > 0,
     }));
   });
 
@@ -234,7 +239,7 @@ export const getOrder = createServerFn({ method: "GET" })
     if (error) throw new Error(error.message);
     if (!order) return null;
 
-    const review = (order.reviews ?? [])[0] ?? null;
+    const review = toArray(order.reviews)[0] ?? null;
 
     return {
       id: order.id,

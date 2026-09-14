@@ -1,58 +1,386 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
-import { Bike, ChevronRight, CircleUserRound, Clock3, House, MapPin, Minus, Package, Plus, Search, ShoppingBag, Star, Store, X } from "lucide-react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { queryOptions, useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { toast } from "sonner";
+import {
+  Bike,
+  ChevronRight,
+  Clock3,
+  House,
+  MapPin,
+  Minus,
+  Plus,
+  Search,
+  Star,
+  Store,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable";
-import bread from "@/assets/padaria-manobela.jpg";
-import produce from "@/assets/mercado-verde.jpg";
-import chicken from "@/assets/cantina-nona.jpg";
+import { SiteHeader } from "@/components/site-header";
+import { listCatalog } from "@/lib/catalog.functions";
+import { placeOrder } from "@/lib/customer.functions";
+import { imageFor, money } from "@/lib/merchant-images";
+import { useCart } from "@/lib/cart";
+import { useSession } from "@/hooks/useSession";
 
-export const Route = createFileRoute("/")({
-  head: () => ({ meta: [
-    { title: "SysTech — Entregas locais em Luanda" },
-    { name: "description", content: "Descubra lojas locais, compre em Kwanza e acompanhe a sua entrega." },
-    { property: "og:title", content: "SysTech — Entregas locais em Luanda" },
-    { property: "og:description", content: "Descubra lojas locais, compre em Kwanza e acompanhe a sua entrega." },
-    { property: "og:type", content: "website" },
-    { name: "twitter:card", content: "summary_large_image" },
-  ]}), component: Index,
+const catalogQuery = queryOptions({
+  queryKey: ["catalog"],
+  queryFn: () => listCatalog(),
 });
 
-const merchants = [
-  { id: "padaria", name: "Padaria Manobela", area: "Mussulo", category: "Padaria", rating: 4.8, eta: "20–30 min", fee: 800, image: bread, product: "Pão artesanal", price: 850, stock: 24 },
-  { id: "mercado", name: "Mercado Verde", area: "Maianga", category: "Mercearia", rating: 4.6, eta: "25–35 min", fee: 650, image: produce, product: "Cabaz fresco", price: 4200, stock: 18 },
-  { id: "cantina", name: "Cantina da Nona", area: "Kilamba", category: "Restaurante", rating: 4.9, eta: "30–45 min", fee: 1000, image: chicken, product: "Frango piri-piri", price: 6500, stock: 12 },
-];
-
-const money = (value: number) => `${new Intl.NumberFormat("pt-AO").format(value)} Kz`;
+export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "SysTech — Entregas locais em Luanda" },
+      { name: "description", content: "Descubra lojas locais, compre em Kwanza e acompanhe a sua entrega." },
+      { property: "og:title", content: "SysTech — Entregas locais em Luanda" },
+      { property: "og:description", content: "Descubra lojas locais, compre em Kwanza e acompanhe a sua entrega." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  loader: ({ context }) => context.queryClient.ensureQueryData(catalogQuery),
+  component: Index,
+  errorComponent: ({ error }) => (
+    <p role="alert" className="p-6 text-sm text-destructive">
+      {error.message}
+    </p>
+  ),
+  notFoundComponent: () => <p className="p-6">Nada encontrado.</p>,
+});
 
 function Index() {
+  const { data: merchants } = useSuspenseQuery(catalogQuery);
+  const cart = useCart();
+  const { user } = useSession();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Tudo");
-  const [cart, setCart] = useState<Record<string, number>>({});
-  const [panel, setPanel] = useState<"cart" | "order" | "auth" | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
   const [payment, setPayment] = useState<"multicaixa_express" | "cash_on_delivery">("multicaixa_express");
-  const [userEmail, setUserEmail] = useState<string | null>(null);
-  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
-  const [email, setEmail] = useState(""); const [password, setPassword] = useState(""); const [authMessage, setAuthMessage] = useState("");
-  useEffect(() => { supabase.auth.getUser().then(({ data }) => setUserEmail(data.user?.email ?? null)); const { data } = supabase.auth.onAuthStateChange((_e, s) => setUserEmail(s?.user.email ?? null)); return () => data.subscription.unsubscribe(); }, []);
-  const filtered = merchants.filter((m) => (category === "Tudo" || m.category === category) && `${m.name} ${m.product}`.toLowerCase().includes(query.toLowerCase()));
-  const count = Object.values(cart).reduce((a,b) => a+b, 0);
-  const subtotal = merchants.reduce((sum,m) => sum + (cart[m.id] ?? 0) * m.price, 0);
-  const active = merchants.find((m) => cart[m.id]); const fee = count ? (active?.fee ?? 0) : 0;
-  const changeQty = (id: string, delta: number) => setCart((old) => ({ ...old, [id]: Math.max(0, (old[id] ?? 0) + delta) }));
-  async function authenticate() { setAuthMessage(""); const result = authMode === "login" ? await supabase.auth.signInWithPassword({ email, password }) : await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin } }); if (result.error) setAuthMessage(result.error.message); else if (authMode === "signup" && !result.data.session) setAuthMessage("Confirme o link enviado para o seu email."); else setPanel(null); }
-  async function googleLogin() { const result = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin }); if (result.error) setAuthMessage(result.error.message); }
-  function placeOrder() { if (!userEmail) { setPanel("auth"); return; } setPanel("order"); setCart({}); }
-  return <div className="min-h-screen bg-background text-foreground">
-    <header className="sticky top-0 z-40 border-b border-border/80 bg-background/90 backdrop-blur-xl"><div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 lg:px-6"><div className="flex items-center gap-2 font-display font-bold"><span className="grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground">S</span><span>SysTech</span></div><div className="ml-auto hidden items-center gap-2 text-sm text-muted-foreground sm:flex"><MapPin className="size-4"/>Kilamba, Luanda</div><Button variant="ghost" size="icon" aria-label="Conta" title="Conta" onClick={() => setPanel("auth")}><CircleUserRound/></Button><Button variant="market" onClick={() => setPanel("cart")}><ShoppingBag/> {count ? `${count} · ${money(subtotal)}` : "Carrinho"}</Button></div></header>
-    <main className="mx-auto max-w-7xl px-4 py-7 lg:px-6"><section className="mb-8 grid gap-6 lg:grid-cols-[1fr_320px]"><div><p className="mb-2 text-sm font-semibold text-primary">ENTREGAS LOCAIS EM LUANDA</p><h1 className="max-w-2xl font-display text-3xl font-bold leading-tight sm:text-5xl">O melhor do bairro, entregue à sua porta.</h1><p className="mt-3 max-w-xl text-muted-foreground">Compre em lojas próximas, pague em Kwanza e acompanhe a sua encomenda.</p><div className="mt-6 flex h-13 max-w-xl items-center gap-3 rounded-xl border border-border bg-card px-4 shadow-sm"><Search className="size-5 text-muted-foreground"/><input value={query} onChange={(e)=>setQuery(e.target.value)} className="h-12 flex-1 bg-transparent outline-none" placeholder="Procure uma loja ou produto"/></div></div><div className="map-grid relative hidden min-h-48 overflow-hidden rounded-2xl border border-border bg-card lg:block"><div className="absolute left-10 top-10 grid size-10 place-items-center rounded-full bg-accent text-accent-foreground shadow"><Store/></div><div className="absolute bottom-8 right-12 grid size-10 place-items-center rounded-full bg-primary text-primary-foreground shadow"><House/></div><div className="absolute left-1/2 top-1/2 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-4 border-card bg-foreground text-background"><Bike className="size-4"/></div></div></section>
-      <div className="mb-6 flex gap-2 overflow-auto pb-2">{["Tudo","Padaria","Mercearia","Restaurante"].map(c=><Button key={c} variant={category===c?"market":"marketOutline"} size="sm" onClick={()=>setCategory(c)}>{c}</Button>)}</div>
-      <section><div className="mb-4 flex items-end justify-between"><div><p className="text-sm text-muted-foreground">Selecionado para a sua zona</p><h2 className="font-display text-2xl font-bold">Lojas perto de si</h2></div><span className="text-sm text-muted-foreground">{filtered.length} abertas</span></div><div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">{filtered.map(m=><article key={m.id} className="overflow-hidden rounded-xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg"><img src={m.image} alt={`Produtos da ${m.name}`} width={1024} height={640} loading="lazy" className="aspect-[16/10] w-full object-cover"/><div className="p-4"><div className="flex justify-between gap-3"><div><h3 className="font-display font-bold">{m.name}</h3><p className="text-sm text-muted-foreground">{m.category} · {m.area}</p></div><span className="flex h-7 items-center gap-1 rounded-md bg-secondary px-2 text-xs font-bold"><Star className="size-3 fill-current"/>{m.rating}</span></div><div className="my-4 flex gap-3 text-xs text-muted-foreground"><span className="flex items-center gap-1"><Clock3 className="size-3.5"/>{m.eta}</span><span>{money(m.fee)} entrega</span></div><div className="flex items-end justify-between border-t border-border pt-4"><div><p className="font-semibold">{m.product}</p><p className="text-sm font-bold text-primary">{money(m.price)} <span className="font-normal text-muted-foreground">· {m.stock} disponíveis</span></p></div>{cart[m.id] ? <div className="flex items-center gap-2"><Button variant="marketOutline" size="icon" onClick={()=>changeQty(m.id,-1)}><Minus/></Button><strong>{cart[m.id]}</strong><Button variant="market" size="icon" onClick={()=>changeQty(m.id,1)}><Plus/></Button></div>:<Button variant="market" onClick={()=>changeQty(m.id,1)}>Adicionar</Button>}</div></div></article>)}</div></section>
-      <section className="mt-10 grid gap-5 lg:grid-cols-2"><div className="rounded-xl border border-border bg-card p-5"><p className="text-sm text-muted-foreground">Encomenda ativa</p><div className="mt-1 flex items-center justify-between"><h2 className="font-display text-xl font-bold">#ST-4821</h2><span className="rounded-md bg-accent/20 px-2 py-1 text-xs font-bold">A caminho</span></div><div className="map-grid relative my-4 h-36 rounded-lg border border-border bg-secondary"><div className="absolute left-1/2 top-1/2 grid size-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-primary text-primary-foreground"><Bike/></div></div><div className="flex items-center justify-between text-sm"><span>Entrega prevista em 12 minutos</span><Button variant="ghost" onClick={()=>setPanel("order")}>Acompanhar <ChevronRight/></Button></div></div><div className="rounded-xl border border-border bg-card p-5"><p className="text-sm text-muted-foreground">Última compra</p><h2 className="mt-1 font-display text-xl font-bold">O seu recibo, sempre disponível.</h2><p className="mt-2 text-sm text-muted-foreground">Consulte valores, forma de pagamento e deixe uma avaliação depois da entrega.</p><Button className="mt-6" variant="marketOutline"><Package/> Ver histórico</Button></div></section>
-    </main>
-    {count>0 && <div className="fixed inset-x-0 bottom-4 z-30 px-4"><Button variant="market" className="mx-auto flex h-14 w-full max-w-md justify-between rounded-xl px-5 shadow-xl" onClick={()=>setPanel("cart")}><span>{count} {count===1?"item":"itens"}</span><span>{money(subtotal)} <ChevronRight className="inline size-4"/></span></Button></div>}
-    {panel && <div className="fixed inset-0 z-50 bg-foreground/30 backdrop-blur-sm" onClick={()=>setPanel(null)}><aside className="ml-auto flex h-full w-full max-w-md flex-col bg-card p-5 shadow-2xl" onClick={e=>e.stopPropagation()}><div className="flex items-center justify-between"><h2 className="font-display text-xl font-bold">{panel==="auth"?"A sua conta":panel==="order"?"Acompanhar entrega":"Finalizar encomenda"}</h2><Button variant="ghost" size="icon" onClick={()=>setPanel(null)}><X/></Button></div>{panel==="auth"?<div className="mt-8"><div className="mb-5 grid grid-cols-2 gap-2"><Button variant={authMode==="login"?"market":"marketOutline"} onClick={()=>setAuthMode("login")}>Entrar</Button><Button variant={authMode==="signup"?"market":"marketOutline"} onClick={()=>setAuthMode("signup")}>Criar conta</Button></div><label className="text-sm font-medium">Email<input value={email} onChange={e=>setEmail(e.target.value)} className="mt-1 h-12 w-full rounded-lg border border-input bg-background px-3 outline-none focus:ring-2 focus:ring-ring" type="email"/></label><label className="mt-4 block text-sm font-medium">Palavra-passe<input value={password} onChange={e=>setPassword(e.target.value)} className="mt-1 h-12 w-full rounded-lg border border-input bg-background px-3 outline-none focus:ring-2 focus:ring-ring" type="password"/></label>{authMessage&&<p className="mt-3 text-sm text-destructive">{authMessage}</p>}<Button className="mt-5 w-full" size="market" variant="market" onClick={authenticate}>{authMode==="login"?"Entrar":"Criar conta"}</Button><div className="my-5 flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border"/>OU<span className="h-px flex-1 bg-border"/></div><Button className="w-full" size="market" variant="marketOutline" onClick={googleLogin}>Continuar com Google</Button></div>:panel==="order"?<div className="mt-8"><div className="map-grid relative h-60 rounded-xl border border-border bg-secondary"><div className="absolute left-8 top-8 grid size-9 place-items-center rounded-full bg-accent"><Store/></div><div className="absolute bottom-8 right-8 grid size-9 place-items-center rounded-full bg-foreground text-background"><House/></div><div className="absolute left-1/2 top-1/2 grid size-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-primary text-primary-foreground"><Bike/></div></div><div className="mt-6 space-y-5 border-l-2 border-primary pl-5">{["Encomenda confirmada","A loja está a preparar","Recolhida pelo estafeta","A caminho da sua morada"].map((s,i)=><div key={s}><p className="font-semibold">{s}</p><p className="text-xs text-muted-foreground">{i===3?"Agora":"Concluído"}</p></div>)}</div><div className="mt-auto rounded-xl bg-secondary p-4"><p className="text-sm text-muted-foreground">Código de entrega</p><p className="font-display text-2xl font-bold">A7K2P9</p></div></div>:<div className="mt-6 flex flex-1 flex-col"><div className="space-y-4">{merchants.filter(m=>cart[m.id]).map(m=>{const quantity=cart[m.id]??0;return <div className="flex items-center gap-3" key={m.id}><img src={m.image} alt="" className="size-14 rounded-lg object-cover"/><div className="flex-1"><p className="font-semibold">{m.product}</p><p className="text-sm text-muted-foreground">{quantity} × {money(m.price)}</p></div><strong>{money(quantity*m.price)}</strong></div>})}</div><div className="mt-6 border-t border-border pt-5"><p className="mb-3 text-sm font-semibold">Entregar em</p><div className="flex items-center gap-3 rounded-lg bg-secondary p-3"><MapPin/><div><p className="font-medium">Casa · Kilamba</p><p className="text-xs text-muted-foreground">Adicione a morada completa no seu perfil</p></div></div><p className="mb-3 mt-5 text-sm font-semibold">Forma de pagamento</p><div className="grid grid-cols-2 gap-2"><Button variant={payment==="multicaixa_express"?"market":"marketOutline"} onClick={()=>setPayment("multicaixa_express")}>Multicaixa Express</Button><Button variant={payment==="cash_on_delivery"?"market":"marketOutline"} onClick={()=>setPayment("cash_on_delivery")}>Dinheiro na entrega</Button></div></div><div className="mt-auto border-t border-border pt-5 text-sm"><div className="flex justify-between"><span>Subtotal</span><span>{money(subtotal)}</span></div><div className="mt-2 flex justify-between"><span>Entrega</span><span>{money(fee)}</span></div><div className="mt-4 flex justify-between text-lg font-bold"><span>Total</span><span>{money(subtotal+fee)}</span></div><Button className="mt-5 w-full" size="market" variant="market" onClick={placeOrder}>Confirmar encomenda</Button></div></div>}</aside></div>}
-  </div>;
+
+  const categories = ["Tudo", ...Array.from(new Set(merchants.map((merchant) => merchant.category)))];
+
+  const filtered = merchants.filter((merchant) => {
+    const matchesCategory = category === "Tudo" || merchant.category === category;
+    const haystack = `${merchant.name} ${merchant.products.map((product) => product.name).join(" ")}`.toLowerCase();
+    return matchesCategory && haystack.includes(query.toLowerCase());
+  });
+
+  const activeMerchant = merchants.find((merchant) => merchant.id === cart.merchantId) ?? null;
+  const deliveryFee = cart.count ? (activeMerchant?.deliveryFee ?? 0) : 0;
+
+  const orderMutation = useMutation({
+    mutationFn: () =>
+      placeOrder({
+        data: {
+          merchantId: cart.merchantId!,
+          addressId: null,
+          paymentMethod: payment,
+          items: cart.lines.map((line) => ({ productId: line.productId, quantity: line.quantity })),
+        },
+      }),
+    onSuccess: (result) => {
+      cart.clear();
+      setCartOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["catalog"] });
+      void queryClient.invalidateQueries({ queryKey: ["orders"] });
+      toast.success("Encomenda confirmada.");
+      navigate({ to: "/orders/$orderId", params: { orderId: result.orderId } });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  function confirmOrder() {
+    if (!user) {
+      navigate({ to: "/auth" });
+      return;
+    }
+    if (!cart.merchantId) return;
+    orderMutation.mutate();
+  }
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <SiteHeader onOpenCart={() => setCartOpen(true)} />
+
+      <main className="mx-auto max-w-7xl px-4 py-7 lg:px-6">
+        <section className="mb-8 grid gap-6 lg:grid-cols-[1fr_320px]">
+          <div>
+            <p className="mb-2 text-sm font-semibold text-primary">ENTREGAS LOCAIS EM LUANDA</p>
+            <h1 className="max-w-2xl font-display text-3xl font-bold leading-tight sm:text-5xl">
+              O melhor do bairro, entregue à sua porta.
+            </h1>
+            <p className="mt-3 max-w-xl text-muted-foreground">
+              Compre em lojas próximas, pague em Kwanza e acompanhe a sua encomenda.
+            </p>
+            <div className="mt-6 flex h-13 max-w-xl items-center gap-3 rounded-xl border border-border bg-card px-4 shadow-sm">
+              <Search className="size-5 text-muted-foreground" />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                className="h-12 flex-1 bg-transparent outline-none"
+                placeholder="Procure uma loja ou produto"
+                aria-label="Procurar"
+              />
+            </div>
+          </div>
+          <div className="map-grid relative hidden min-h-48 overflow-hidden rounded-2xl border border-border bg-card lg:block">
+            <div className="absolute left-10 top-10 grid size-10 place-items-center rounded-full bg-accent text-accent-foreground shadow">
+              <Store />
+            </div>
+            <div className="absolute bottom-8 right-12 grid size-10 place-items-center rounded-full bg-primary text-primary-foreground shadow">
+              <House />
+            </div>
+            <div className="absolute left-1/2 top-1/2 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-4 border-card bg-foreground text-background">
+              <Bike className="size-4" />
+            </div>
+          </div>
+        </section>
+
+        <div className="mb-6 flex gap-2 overflow-auto pb-2">
+          {categories.map((item) => (
+            <Button
+              key={item}
+              variant={category === item ? "market" : "marketOutline"}
+              size="sm"
+              onClick={() => setCategory(item)}
+            >
+              {item}
+            </Button>
+          ))}
+        </div>
+
+        <section>
+          <div className="mb-4 flex items-end justify-between">
+            <div>
+              <p className="text-sm text-muted-foreground">Selecionado para a sua zona</p>
+              <h2 className="font-display text-2xl font-bold">Lojas perto de si</h2>
+            </div>
+            <span className="text-sm text-muted-foreground">{filtered.length} lojas</span>
+          </div>
+
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {filtered.map((merchant) => (
+              <article
+                key={merchant.id}
+                className="overflow-hidden rounded-xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg"
+              >
+                <img
+                  src={imageFor(merchant.imageKey)}
+                  alt={`Produtos da ${merchant.name}`}
+                  width={1024}
+                  height={640}
+                  loading="lazy"
+                  className="aspect-[16/10] w-full object-cover"
+                />
+                <div className="p-4">
+                  <div className="flex justify-between gap-3">
+                    <div>
+                      <h3 className="font-display font-bold">{merchant.name}</h3>
+                      <p className="text-sm text-muted-foreground">
+                        {merchant.category} · {merchant.municipality}
+                      </p>
+                    </div>
+                    <span className="flex h-7 items-center gap-1 rounded-md bg-secondary px-2 text-xs font-bold">
+                      <Star className="size-3 fill-current" />
+                      {merchant.rating ? merchant.rating.toFixed(1) : "—"}
+                      <span className="font-normal text-muted-foreground">({merchant.reviewCount})</span>
+                    </span>
+                  </div>
+                  <div className="my-4 flex gap-3 text-xs text-muted-foreground">
+                    <span className="flex items-center gap-1">
+                      <Clock3 className="size-3.5" />
+                      {merchant.etaMin}–{merchant.etaMax} min
+                    </span>
+                    <span>{money(merchant.deliveryFee)} entrega</span>
+                  </div>
+
+                  <ul className="space-y-3 border-t border-border pt-4">
+                    {merchant.products.map((product) => {
+                      const quantity = cart.quantityOf(product.id);
+                      return (
+                        <li key={product.id} className="flex items-end justify-between gap-3">
+                          <div>
+                            <p className="font-semibold">{product.name}</p>
+                            <p className="text-sm font-bold text-primary">
+                              {money(product.price)}{" "}
+                              <span className="font-normal text-muted-foreground">
+                                · {product.stock} disponíveis
+                              </span>
+                            </p>
+                          </div>
+                          {quantity ? (
+                            <div className="flex items-center gap-2">
+                              <Button
+                                variant="marketOutline"
+                                size="icon"
+                                aria-label="Remover um"
+                                onClick={() => cart.change(product.id, -1)}
+                              >
+                                <Minus />
+                              </Button>
+                              <strong>{quantity}</strong>
+                              <Button
+                                variant="market"
+                                size="icon"
+                                aria-label="Adicionar um"
+                                disabled={quantity >= product.stock}
+                                onClick={() => cart.change(product.id, 1)}
+                              >
+                                <Plus />
+                              </Button>
+                            </div>
+                          ) : (
+                            <Button
+                              variant="market"
+                              disabled={product.stock < 1}
+                              onClick={() =>
+                                cart.add({
+                                  productId: product.id,
+                                  merchantId: merchant.id,
+                                  name: product.name,
+                                  price: product.price,
+                                  imageKey: product.imageKey,
+                                })
+                              }
+                            >
+                              Adicionar
+                            </Button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="mt-10 rounded-xl border border-border bg-card p-5">
+          <p className="text-sm text-muted-foreground">Depois da compra</p>
+          <h2 className="mt-1 font-display text-xl font-bold">Recibos, estado da entrega e avaliações.</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Cada encomenda guarda o recibo completo, o código de entrega e permite avaliar a loja.
+          </p>
+          <Button className="mt-5" variant="marketOutline" asChild>
+            <Link to={user ? "/orders" : "/auth"}>Ver as minhas encomendas</Link>
+          </Button>
+        </section>
+      </main>
+
+      {cart.count > 0 && !cartOpen && (
+        <div className="fixed inset-x-0 bottom-4 z-30 px-4">
+          <Button
+            variant="market"
+            className="mx-auto flex h-14 w-full max-w-md justify-between rounded-xl px-5 shadow-xl"
+            onClick={() => setCartOpen(true)}
+          >
+            <span>
+              {cart.count} {cart.count === 1 ? "item" : "itens"}
+            </span>
+            <span>
+              {money(cart.subtotal)} <ChevronRight className="inline size-4" />
+            </span>
+          </Button>
+        </div>
+      )}
+
+      {cartOpen && (
+        <div className="fixed inset-0 z-50 bg-foreground/30 backdrop-blur-sm" onClick={() => setCartOpen(false)}>
+          <aside
+            className="ml-auto flex h-full w-full max-w-md flex-col overflow-auto bg-card p-5 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-xl font-bold">Finalizar encomenda</h2>
+              <Button variant="ghost" size="icon" aria-label="Fechar" onClick={() => setCartOpen(false)}>
+                <X />
+              </Button>
+            </div>
+
+            {cart.count === 0 ? (
+              <p className="mt-8 text-sm text-muted-foreground">O seu carrinho está vazio.</p>
+            ) : (
+              <div className="mt-6 flex flex-1 flex-col">
+                <div className="space-y-4">
+                  {cart.lines.map((line) => (
+                    <div className="flex items-center gap-3" key={line.productId}>
+                      <img src={imageFor(line.imageKey)} alt="" className="size-14 rounded-lg object-cover" />
+                      <div className="flex-1">
+                        <p className="font-semibold">{line.name}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {line.quantity} × {money(line.price)}
+                        </p>
+                      </div>
+                      <strong>{money(line.quantity * line.price)}</strong>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-6 border-t border-border pt-5">
+                  <p className="mb-3 text-sm font-semibold">Entregar em</p>
+                  <Link to={user ? "/account" : "/auth"} className="flex items-center gap-3 rounded-lg bg-secondary p-3">
+                    <MapPin />
+                    <div>
+                      <p className="font-medium">Morada predefinida do seu perfil</p>
+                      <p className="text-xs text-muted-foreground">Toque para ver ou alterar as suas moradas</p>
+                    </div>
+                  </Link>
+
+                  <p className="mb-3 mt-5 text-sm font-semibold">Forma de pagamento</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      variant={payment === "multicaixa_express" ? "market" : "marketOutline"}
+                      onClick={() => setPayment("multicaixa_express")}
+                    >
+                      Multicaixa Express
+                    </Button>
+                    <Button
+                      variant={payment === "cash_on_delivery" ? "market" : "marketOutline"}
+                      onClick={() => setPayment("cash_on_delivery")}
+                    >
+                      Dinheiro na entrega
+                    </Button>
+                  </div>
+                  {payment === "multicaixa_express" && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      O pagamento fica registado como pendente até a ligação ao Multicaixa Express estar ativa.
+                    </p>
+                  )}
+                </div>
+
+                <div className="mt-auto border-t border-border pt-5 text-sm">
+                  <div className="flex justify-between">
+                    <span>Subtotal</span>
+                    <span>{money(cart.subtotal)}</span>
+                  </div>
+                  <div className="mt-2 flex justify-between">
+                    <span>Entrega</span>
+                    <span>{money(deliveryFee)}</span>
+                  </div>
+                  <div className="mt-4 flex justify-between text-lg font-bold">
+                    <span>Total</span>
+                    <span>{money(cart.subtotal + deliveryFee)}</span>
+                  </div>
+                  <Button
+                    className="mt-5 w-full"
+                    size="market"
+                    variant="market"
+                    disabled={orderMutation.isPending}
+                    onClick={confirmOrder}
+                  >
+                    {user ? "Confirmar encomenda" : "Entrar para encomendar"}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+    </div>
+  );
 }
